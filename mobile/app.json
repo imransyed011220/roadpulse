@@ -1,0 +1,18 @@
+{
+  "expo": {
+    "name": "RoadPulse",
+    "slug": "roadpulse",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "light",
+    "android": {
+      "permissions": [
+        "ACCESS_COARSE_LOCATION",
+        "ACCESS_FINE_LOCATION"
+      ]
+    },
+    "plugins": [
+      "expo-sqlite"
+    ]
+  }
+}

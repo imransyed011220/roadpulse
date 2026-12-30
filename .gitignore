@@ -1,0 +1,31 @@
+# Python virtual environments
+.venv/
+venv/
+
+# Python cache
+__pycache__/
+*.pyc
+
+# Environment & secrets
+.env
+backend/.env
+web/.env
+
+# Node / Expo / Build outputs
+node_modules/
+web/dist/
+.expo/
+mobile/.expo/
+
+# Local sensor data & ML raw datasets/reports
+backend/data/*.csv
+ml/data/
+ml/reports/
+
+# Ensure trained ML artifacts are tracked for Render cloud inference
+!backend/models/
+!backend/models/*.joblib
+!backend/models/model_metadata.json
+
+# Logs
+*.log

@@ -1,0 +1,34 @@
+{
+  "dataset_source": "pvs_real",
+  "trips_used": [
+    "pvs1",
+    "pvs2",
+    "pvs4"
+  ],
+  "feature_columns": [
+    "acc_mean",
+    "acc_std",
+    "acc_rms",
+    "acc_max",
+    "acc_p2p",
+    "acc_kurtosis",
+    "acc_energy",
+    "spike_count",
+    "gyro_mean",
+    "gyro_std",
+    "gyro_rms",
+    "gyro_max",
+    "avg_speed_kmh"
+  ],
+  "classes": [
+    "Normal",
+    "Mild",
+    "Moderate",
+    "Severe"
+  ],
+  "sample_windows": 2301,
+  "accuracy": 0.7987,
+  "macro_f1": 0.6766,
+  "trained_at": "2026-12-28T20:34:39.878821+00:00",
+  "sklearn_version": "1.10.0"
+}
