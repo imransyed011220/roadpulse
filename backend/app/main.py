@@ -94,6 +94,7 @@ def create_app() -> FastAPI:
     application.include_router(journeys_routes.router)
     application.include_router(segments_routes.router)
     application.include_router(analytics_routes.router)
+    application.include_router(analytics_routes.admin_router)
 
     return application
 

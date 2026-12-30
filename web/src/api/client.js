@@ -100,6 +100,16 @@ export async function getAnalyticsOverview() {
   return data;
 }
 
+export async function getAdminSystemStatus() {
+  const { data } = await apiClient.get("/api/admin/system-status");
+  return data;
+}
+
+export async function cleanupRawBatches() {
+  const { data } = await apiClient.post("/api/admin/cleanup-raw");
+  return data;
+}
+
 /* -------------------------------------------------------------------------- */
 /* Segments, Defects, Priority                                                */
 /* -------------------------------------------------------------------------- */

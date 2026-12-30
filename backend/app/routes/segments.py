@@ -17,7 +17,10 @@ from app.schemas.segment import (
     SegmentMaintenanceUpdateRequest,
 )
 from app.services.scoring import (
+    build_score_timeline,
+    generate_road_verdict,
     predict_deterioration,
+    score_to_continuous_hex,
     score_to_quality_and_color,
 )
 from app.utils.auth import optional_current_user
@@ -59,8 +62,32 @@ def _extract_centroid_lon_lat(segment: dict[str, Any]) -> tuple[float, float] | 
 
 def _serialize_segment(doc: dict[str, Any]) -> dict[str, Any]:
     health_score = float(doc.get("health_score", 0.0))
-    default_quality, default_color = score_to_quality_and_color(health_score)
+    default_quality, _ = score_to_quality_and_color(health_score)
+    continuous_color = score_to_continuous_hex(health_score)
     condition = str(doc.get("latest_condition") or doc.get("condition", "Normal"))
+    timeline = doc.get("score_timeline")
+    if not isinstance(timeline, list):
+        timeline = [
+            {
+                "t": _iso_str(doc.get("last_updated")) or "",
+                "score": round(health_score, 1),
+            }
+        ]
+    status_tag = str(doc.get("status_tag") or "").strip()
+    plain_english = str(doc.get("plain_english") or "").strip()
+    if not status_tag or not plain_english:
+        fallback_verdict = generate_road_verdict(
+            health_score,
+            timeline,
+            {
+                "trend_label": doc.get("trend_label", "Stable"),
+                "predicted_score_30d": doc.get("predicted_score_30d", health_score),
+            },
+            int(doc.get("defect_count", 0)),
+        )
+        status_tag = status_tag or fallback_verdict["status_tag"]
+        plain_english = plain_english or fallback_verdict["plain_english"]
+
     return {
         "id": str(doc["_id"]),
         "segment_id": str(doc["_id"]),
@@ -72,7 +99,10 @@ def _serialize_segment(doc: dict[str, Any]) -> dict[str, Any]:
         "condition": condition,
         "latest_condition": condition,
         "quality_label": str(doc.get("quality_label", default_quality)),
-        "color_hex": str(doc.get("color_hex", default_color)),
+        "color_hex": str(doc.get("color_hex") or continuous_color),
+        "score_timeline": timeline,
+        "status_tag": status_tag,
+        "plain_english": plain_english,
         "pass_count": int(doc.get("pass_count", 0)),
         "defect_count": int(doc.get("defect_count", 0)),
         "priority_score": float(doc.get("priority_score", round(max(0.0, 100.0 - health_score), 2))),
@@ -205,6 +235,9 @@ async def list_segments(
                     "condition": seg["condition"],
                     "quality_label": seg["quality_label"],
                     "color_hex": seg["color_hex"],
+                    "score_timeline": seg["score_timeline"],
+                    "status_tag": seg["status_tag"],
+                    "plain_english": seg["plain_english"],
                     "pass_count": seg["pass_count"],
                     "defect_count": seg["defect_count"],
                     "priority_score": seg["priority_score"],
@@ -309,8 +342,21 @@ async def get_segment_history(segment_id: str) -> dict[str, Any]:
         reverse=True,
     )
 
+    serialized_seg = _serialize_segment(segment)
+    if history_docs:
+        serialized_seg["score_timeline"] = build_score_timeline(history_docs, max_points=24)
+        verdict = generate_road_verdict(
+            serialized_seg["health_score"],
+            history_docs,
+            forecast,
+            serialized_seg["defect_count"],
+        )
+        serialized_seg["status_tag"] = verdict["status_tag"]
+        serialized_seg["plain_english"] = verdict["plain_english"]
+        serialized_seg["color_hex"] = score_to_continuous_hex(serialized_seg["health_score"])
+
     return {
-        "segment": _serialize_segment(segment),
+        "segment": serialized_seg,
         "history": [_serialize_history(h) for h in history_docs],
         "forecast": forecast,
         "deterioration": forecast,

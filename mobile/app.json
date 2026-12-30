@@ -8,11 +8,24 @@
     "android": {
       "permissions": [
         "ACCESS_COARSE_LOCATION",
+        "ACCESS_FINE_LOCATION",
+        "ACCESS_COARSE_LOCATION",
         "ACCESS_FINE_LOCATION"
       ]
     },
     "plugins": [
       "expo-sqlite"
-    ]
+    ],
+    "extra": {
+      "eas": {
+        "projectId": "be21e49c-e1d5-4f7f-8f9d-1b1984e11f9b"
+      }
+    },
+    "owner": "imransyed011220",
+    "runtimeVersion": "exposdk:58.0.0",
+    "updates": {
+      "url": "https://u.expo.dev/be21e49c-e1d5-4f7f-8f9d-1b1984e11f9b"
+    },
+    "ios": {}
   }
 }

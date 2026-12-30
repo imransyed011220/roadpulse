@@ -3,7 +3,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any, Literal, Optional
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 GeoJSONGeometry = dict[str, Any]
 MaintenanceStatus = Literal["Pending", "Scheduled", "In Progress", "Repaired"]
@@ -22,6 +22,9 @@ class SegmentFeatureProperties(BaseModel):
     condition: str
     quality_label: str
     color_hex: str
+    score_timeline: list[dict[str, Any]] = Field(default_factory=list)
+    status_tag: str = "Early Monitoring"
+    plain_english: str = ""
     pass_count: int
     defect_count: int
     priority_score: float

@@ -792,15 +792,26 @@ export default function JourneysPage({ onDataChanged = null }) {
               </div>
 
               <div className="h-[340px] w-full">
-                <JourneyReplayMap
-                  windows={windows}
-                  activeIndex={activeIndex}
-                  journeyKey={activeJourney.id}
-                  onSelectWindowIndex={(idx) => {
-                    setIsPlaying(false);
-                    setActiveIndex(idx);
-                  }}
-                />
+                {windows.length === 0 ? (
+                  <div className="flex h-full flex-col items-center justify-center rounded-2xl border border-slate-800 bg-slate-950/80 px-6 text-center">
+                    <AlertTriangle className="mb-2 h-6 w-6 text-amber-400" />
+                    <p className="max-w-md text-xs leading-relaxed text-slate-300">
+                      Detailed route replay was archived after 30 days to
+                      preserve database storage. Road health scores and
+                      historical trends remain saved.
+                    </p>
+                  </div>
+                ) : (
+                  <JourneyReplayMap
+                    windows={windows}
+                    activeIndex={activeIndex}
+                    journeyKey={activeJourney.id}
+                    onSelectWindowIndex={(idx) => {
+                      setIsPlaying(false);
+                      setActiveIndex(idx);
+                    }}
+                  />
+                )}
               </div>
 
               {/* Scrubber & Playback Controls */}

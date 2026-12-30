@@ -1,7 +1,7 @@
 import * as SQLite from "expo-sqlite";
 
 const DB_NAME = "roadpulse.db";
-export const DEFAULT_API_URL = "http://172.20.134.100:8000";
+export const DEFAULT_API_URL = "http://https://roadpulse-api-3a2p.onrender.com";
 
 let dbInstance = null;
 let initPromise = null;

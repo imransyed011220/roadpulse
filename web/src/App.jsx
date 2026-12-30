@@ -25,8 +25,11 @@ import FilterSidebar from "./components/FilterSidebar";
 import RoadMap from "./components/RoadMap";
 import SearchBar from "./components/SearchBar";
 import SegmentInspector from "./components/SegmentInspector";
+import AdminConsolePage from "./pages/AdminConsolePage";
 import JourneysPage from "./pages/JourneysPage";
 import PriorityPage from "./pages/PriorityPage";
+
+const ADMIN_PATH = import.meta.env.VITE_ADMIN_PATH || "/rp-ops-9x4k";
 
 const TABS = [
   { id: "map", label: "Live Map", icon: MapIcon },
@@ -49,6 +52,18 @@ const DEFAULT_OVERLAYS = {
 };
 
 export default function App() {
+  const isAdminRoute =
+    typeof window !== "undefined" &&
+    window.location.pathname === ADMIN_PATH;
+
+  if (isAdminRoute) {
+    return <AdminConsolePage />;
+  }
+
+  return <RoadPulseDashboard />;
+}
+
+function RoadPulseDashboard() {
   const [activeTab, setActiveTab] = useState("map");
   const [health, setHealth] = useState(null);
   const [overview, setOverview] = useState(null);

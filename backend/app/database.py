@@ -5,10 +5,14 @@ import logging
 import certifi
 from pymongo import ASCENDING, GEOSPHERE, AsyncMongoClient
 from pymongo.asynchronous.database import AsyncDatabase
+from pymongo.errors import OperationFailure
 
 from app.config import get_settings
 
 logger = logging.getLogger(__name__)
+
+RAW_BATCHES_TTL_SECONDS = 7 * 86400      # 7 days
+SENSOR_WINDOWS_TTL_SECONDS = 30 * 86400  # 30 days
 
 _client: AsyncMongoClient | None = None
 _db: AsyncDatabase | None = None
@@ -52,6 +56,51 @@ def get_db() -> AsyncDatabase:
     return _db
 
 
+async def _ensure_ttl_index(
+    db: AsyncDatabase,
+    collection_name: str,
+    field: str,
+    expire_after_seconds: int,
+    index_name: str,
+) -> None:
+    """Create a TTL index gracefully, handling pre-existing non-TTL conflicts."""
+    collection = db[collection_name]
+    try:
+        await collection.create_index(
+            [(field, ASCENDING)],
+            expireAfterSeconds=expire_after_seconds,
+            name=index_name,
+        )
+    except OperationFailure as exc:
+        if exc.code in (85, 86):  # IndexOptionsConflict / IndexKeySpecsConflict
+            logger.warning(
+                "TTL index conflict on %s.%s (%s). Attempting collMod update.",
+                collection_name,
+                field,
+                exc.code,
+            )
+            try:
+                await db.command(
+                    {
+                        "collMod": collection_name,
+                        "index": {
+                            "keyPattern": {field: 1},
+                            "expireAfterSeconds": expire_after_seconds,
+                        },
+                    }
+                )
+            except Exception as mod_exc:
+                logger.warning(
+                    "Could not modify existing index on %s.%s to TTL (%s). "
+                    "Drop the conflicting index manually if auto-expiry is needed.",
+                    collection_name,
+                    field,
+                    mod_exc,
+                )
+        else:
+            raise
+
+
 async def ensure_indexes(db: AsyncDatabase | None = None) -> None:
     """Create required indexes idempotently across all RoadPulse collections."""
     target_db = db if db is not None else get_db()
@@ -73,7 +122,7 @@ async def ensure_indexes(db: AsyncDatabase | None = None) -> None:
         name="idx_journeys_status",
     )
 
-    # sensor_windows: (journey_id, window_start) and unique (journey_id, batch_id, window_index)
+    # sensor_windows: (journey_id, window_start), unique idempotency key, and 30-day TTL
     await target_db["sensor_windows"].create_index(
         [("journey_id", ASCENDING), ("window_start", ASCENDING)],
         name="idx_sensor_windows_journey_start",
@@ -87,15 +136,29 @@ async def ensure_indexes(db: AsyncDatabase | None = None) -> None:
         unique=True,
         name="idx_sensor_windows_idempotency_unique",
     )
+    await _ensure_ttl_index(
+        target_db,
+        "sensor_windows",
+        "created_at",
+        SENSOR_WINDOWS_TTL_SECONDS,
+        "idx_sensor_windows_created_at_ttl",
+    )
 
-    # raw_batches: unique (journey_id, batch_id) for Phase 3 training exports
+    # raw_batches: unique (journey_id, batch_id) and 7-day TTL
     await target_db["raw_batches"].create_index(
         [("journey_id", ASCENDING), ("batch_id", ASCENDING)],
         unique=True,
         name="idx_raw_batches_journey_batch_unique",
     )
+    await _ensure_ttl_index(
+        target_db,
+        "raw_batches",
+        "created_at",
+        RAW_BATCHES_TTL_SECONDS,
+        "idx_raw_batches_created_at_ttl",
+    )
 
-    # road_segments: 2dsphere geometry and unique segment_key
+    # road_segments: 2dsphere geometry and unique segment_key (permanent)
     await target_db["road_segments"].create_index(
         [("geometry", GEOSPHERE)],
         name="idx_road_segments_geometry_2dsphere",
@@ -106,13 +169,13 @@ async def ensure_indexes(db: AsyncDatabase | None = None) -> None:
         name="idx_road_segments_key_unique",
     )
 
-    # health_history: (segment_id, recorded_at)
+    # health_history: (segment_id, recorded_at) (permanent)
     await target_db["health_history"].create_index(
         [("segment_id", ASCENDING), ("recorded_at", ASCENDING)],
         name="idx_health_history_segment_recorded_at",
     )
 
-    # defects: 2dsphere location
+    # defects: 2dsphere location (permanent)
     await target_db["defects"].create_index(
         [("location", GEOSPHERE)],
         name="idx_defects_location_2dsphere",

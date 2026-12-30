@@ -45,15 +45,188 @@ def compute_window_health_score(
     return round(float(np.clip(base - penalty, 1.0, 100.0)), 2)
 
 
+def score_to_continuous_hex(score: float) -> str:
+    """Smoothly interpolate a hex color from an exact 0..100 road health score.
+
+    Color stops:
+      0   -> #dc2626 (deep red)
+      40  -> #f97316 (orange)
+      65  -> #eab308 (yellow)
+      85+ -> #22c55e (green)
+    """
+    s = max(0.0, min(100.0, _safe_float(score, 0.0)))
+    stops = [
+        (0.0, (220, 38, 38)),
+        (40.0, (249, 115, 22)),
+        (65.0, (234, 179, 8)),
+        (85.0, (34, 197, 94)),
+        (100.0, (34, 197, 94)),
+    ]
+
+    for i in range(len(stops) - 1):
+        s0, c0 = stops[i]
+        s1, c1 = stops[i + 1]
+        if s <= s1:
+            t = 0.0 if s1 == s0 else (s - s0) / (s1 - s0)
+            r = round(c0[0] + (c1[0] - c0[0]) * t)
+            g = round(c0[1] + (c1[1] - c0[1]) * t)
+            b = round(c0[2] + (c1[2] - c0[2]) * t)
+            return f"#{r:02x}{g:02x}{b:02x}"
+
+    return "#22c55e"
+
+
+def build_score_timeline(
+    history_records: list[dict[str, Any]],
+    max_points: int = 24,
+) -> list[dict[str, Any]]:
+    """Build up to `max_points` evenly sampled chronological {t, score} points.
+
+    Always preserves the earliest and latest observations.
+    """
+    if not history_records:
+        return []
+
+    def _to_utc(dt: Any) -> datetime:
+        if isinstance(dt, datetime):
+            return dt if dt.tzinfo is not None else dt.replace(tzinfo=timezone.utc)
+        normalized = str(dt).strip()
+        if normalized.endswith("Z"):
+            normalized = normalized[:-1] + "+00:00"
+        parsed = datetime.fromisoformat(normalized)
+        return parsed if parsed.tzinfo is not None else parsed.replace(tzinfo=timezone.utc)
+
+    ordered = sorted(history_records, key=lambda r: _to_utc(r["recorded_at"]))
+    n = len(ordered)
+    if n <= max_points:
+        selected = ordered
+    else:
+        indices = [round(i * (n - 1) / (max_points - 1)) for i in range(max_points)]
+        # Deduplicate while keeping order
+        seen: set[int] = set()
+        selected = []
+        for idx in indices:
+            if idx not in seen:
+                seen.add(idx)
+                selected.append(ordered[idx])
+
+    return [
+        {
+            "t": _to_utc(rec["recorded_at"]).isoformat(),
+            "score": round(max(0.0, min(100.0, _safe_float(rec.get("health_score"), 0.0))), 1),
+        }
+        for rec in selected
+    ]
+
+
+def generate_road_verdict(
+    health_score: float,
+    history_records: list[dict[str, Any]],
+    deterioration: dict[str, Any] | None,
+    defect_count: int = 0,
+) -> dict[str, str]:
+    """Generate a concise status_tag and natural plain-English verdict for a segment."""
+    score = round(max(0.0, min(100.0, _safe_float(health_score, 0.0))), 1)
+    det = deterioration or {}
+    trend_label = str(det.get("trend_label") or "Stable")
+    pred_30d = round(
+        max(0.0, min(100.0, _safe_float(det.get("predicted_score_30d"), score))), 1
+    )
+    pass_count = len(history_records)
+
+    if pass_count <= 1:
+        if score < 40.0:
+            return {
+                "status_tag": "Early Monitoring",
+                "plain_english": (
+                    f"Initial pass recorded a low score ({score}/100). "
+                    "More passes will confirm whether urgent repair is needed."
+                ),
+            }
+        return {
+            "status_tag": "Early Monitoring",
+            "plain_english": (
+                f"First recorded pass scored {score}/100. "
+                "Additional rides are needed to establish a reliable health trend."
+            ),
+        }
+
+    if score < 40.0 and trend_label == "Deteriorating":
+        return {
+            "status_tag": "Severely Damaged",
+            "plain_english": (
+                f"Road is heavily damaged (score {score}/100) and continuing to worsen. "
+                "Urgent repair is recommended."
+            ),
+        }
+    if score < 40.0:
+        return {
+            "status_tag": "Severely Damaged",
+            "plain_english": (
+                f"Road is severely damaged (score {score}/100) with repeated rough impacts. "
+                "Maintenance is strongly needed."
+            ),
+        }
+    if trend_label == "Deteriorating" and pred_30d < 55.0:
+        return {
+            "status_tag": "Needs Repair",
+            "plain_english": (
+                f"Road health is degrading over time and is projected to drop to {pred_30d}/100 "
+                "within 30 days. Repair should be scheduled soon."
+            ),
+        }
+    if trend_label == "Deteriorating":
+        return {
+            "status_tag": "Degrading",
+            "plain_english": (
+                f"Surface quality is gradually declining over recent passes (currently {score}/100). "
+                "Monitor closely for repair needs."
+            ),
+        }
+    if trend_label == "Improving":
+        return {
+            "status_tag": "Upgraded / Improving",
+            "plain_english": (
+                f"Road condition has upgraded over time (now {score}/100), indicating recent "
+                "repairs or smoother surface performance."
+            ),
+        }
+    if score >= 80.0:
+        return {
+            "status_tag": "Performing Well",
+            "plain_english": (
+                f"Road is performing well (score {score}/100) and staying smooth and consistent "
+                "across recorded passes."
+            ),
+        }
+    if score >= 60.0:
+        return {
+            "status_tag": "Performing Well",
+            "plain_english": (
+                f"Road is holding steady at {score}/100 with minor wear; no immediate repair needed."
+            ),
+        }
+
+    defect_note = f" ({defect_count} shock events logged)" if defect_count >= 2 else ""
+    return {
+        "status_tag": "Needs Repair",
+        "plain_english": (
+            f"Road shows noticeable wear (score {score}/100){defect_note} "
+            "and may need maintenance soon."
+        ),
+    }
+
+
 def score_to_quality_and_color(health_score: float) -> tuple[str, str]:
-    """Map a 0..100 health score to a human-readable quality label and hex color."""
+    """Map a 0..100 health score to a quality label and continuous hex color."""
+    color = score_to_continuous_hex(health_score)
     if health_score >= 80.0:
-        return "Good", CONDITION_COLORS["Normal"]
+        return "Good", color
     if health_score >= 60.0:
-        return "Fair", CONDITION_COLORS["Mild"]
+        return "Fair", color
     if health_score >= 40.0:
-        return "Poor", CONDITION_COLORS["Moderate"]
-    return "Critical", CONDITION_COLORS["Severe"]
+        return "Poor", color
+    return "Critical", color
 
 
 def condition_to_color(condition: str) -> str:

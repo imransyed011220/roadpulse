@@ -14,10 +14,13 @@ from app.services.ml_engine import SCORING_SOURCE, predict_window
 from app.services.preprocessing import extract_windows_from_batch, parse_timestamp
 from app.services.scoring import (
     CONDITION_SEVERITY_RANK,
+    build_score_timeline,
     compute_repair_priority,
     compute_time_weighted_health,
     compute_window_health_score,
+    generate_road_verdict,
     predict_deterioration,
+    score_to_continuous_hex,
     score_to_quality_and_color,
 )
 from app.utils.geo import compute_segment_grid, haversine_km
@@ -25,7 +28,7 @@ from app.utils.geo import compute_segment_grid, haversine_km
 logger = logging.getLogger(__name__)
 
 DEFECT_CLUSTER_RADIUS_M = 20
-HISTORY_RECOMPUTE_LIMIT = 200
+HISTORY_RECOMPUTE_LIMIT = 500
 SHORT_SEGMENT_HALF_LEN_M = 12.5  # ~25 m total vector length for visible MapLibre lines
 
 
@@ -168,12 +171,19 @@ async def _upsert_segment_and_log_history(
 
     existing = await db["road_segments"].find_one({"segment_key": segment_key})
     if existing is None:
-        quality_label, color_hex = score_to_quality_and_color(score)
+        quality_label, _ = score_to_quality_and_color(score)
+        color_hex = score_to_continuous_hex(score)
         init_defect_count = 1 if is_defect else 0
         init_priority, init_tier = compute_repair_priority(
             health_score=score,
             defect_frequency=init_defect_count,
             slope_per_day=0.0,
+        )
+        init_verdict = generate_road_verdict(
+            score,
+            [{"recorded_at": recorded_at, "health_score": score}],
+            {"trend_label": "Stable", "predicted_score_30d": score},
+            init_defect_count,
         )
         segment_doc = {
             "segment_key": segment_key,
@@ -185,6 +195,9 @@ async def _upsert_segment_and_log_history(
             "latest_condition": condition,
             "quality_label": quality_label,
             "color_hex": color_hex,
+            "score_timeline": [{"t": recorded_at.isoformat(), "score": round(score, 1)}],
+            "status_tag": init_verdict["status_tag"],
+            "plain_english": init_verdict["plain_english"],
             "pass_count": 1,
             "defect_count": init_defect_count,
             "priority_score": init_priority,
@@ -247,7 +260,8 @@ async def _upsert_segment_and_log_history(
     recent_history.sort(key=lambda h: _to_utc(h["recorded_at"]))
 
     live_score = compute_time_weighted_health(recent_history)
-    quality_label, color_hex = score_to_quality_and_color(live_score)
+    quality_label, _ = score_to_quality_and_color(live_score)
+    color_hex = score_to_continuous_hex(live_score)
 
     first_dt = _to_utc(recent_history[0]["recorded_at"])
     history_points = [
@@ -266,6 +280,13 @@ async def _upsert_segment_and_log_history(
         defect_frequency=new_defect_count,
         slope_per_day=float(deterioration["slope_per_day"] or 0.0),
     )
+    score_timeline = build_score_timeline(recent_history, max_points=24)
+    verdict = generate_road_verdict(
+        live_score,
+        recent_history,
+        deterioration,
+        new_defect_count,
+    )
 
     await db["road_segments"].update_one(
         {"_id": segment_oid},
@@ -277,6 +298,9 @@ async def _upsert_segment_and_log_history(
                 "latest_condition": condition,
                 "quality_label": quality_label,
                 "color_hex": color_hex,
+                "score_timeline": score_timeline,
+                "status_tag": verdict["status_tag"],
+                "plain_english": verdict["plain_english"],
                 "pass_count": new_pass_count,
                 "defect_count": new_defect_count,
                 "priority_score": priority_score,
@@ -343,12 +367,14 @@ async def process_sensor_batch(
             ((parse_timestamp(s.timestamp), s) for s in batch.samples),
             key=lambda pair: pair[0],
         )
+        raw_now = datetime.now(timezone.utc)
         raw_doc = {
             "journey_id": journey_id,
             "batch_id": batch_id,
             "label": batch.label,
             "sample_count": len(parsed_raw),
-            "received_at": datetime.now(timezone.utc),
+            "created_at": raw_now,
+            "received_at": raw_now,
             "samples": [
                 {
                     "timestamp": dt,

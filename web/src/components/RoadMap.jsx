@@ -3,6 +3,7 @@ import * as maplibregl from "maplibre-gl";
 import workerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url";
 import { Flame, Globe2, Layers, MapPin, Maximize2 } from "lucide-react";
 import { DEFAULT_BASE_STYLE, MAP_STYLES, MAP_STYLE_LIST } from "./mapStyles";
+import MiniHealthSparkline from "./MiniHealthSparkline";
 
 // Required for maplibre-gl v6 in Vite so vector tile & GeoJSON workers load cleanly
 maplibregl.setWorkerUrl(workerUrl);
@@ -20,12 +21,27 @@ const DEFECTS_POINTS_LAYER = "defects-points";
 
 const REGION_CLUSTER_DEG = 1.0; // ~100 km grouping radius
 
-const CONDITION_BADGE_CLASSES = {
-  Normal: "bg-emerald-500/20 text-emerald-300 border-emerald-500/40",
-  Mild: "bg-yellow-500/20 text-yellow-300 border-yellow-500/40",
-  Moderate: "bg-orange-500/20 text-orange-300 border-orange-500/40",
-  Severe: "bg-red-500/20 text-red-300 border-red-500/40",
+const STATUS_TAG_CLASSES = {
+  "Performing Well": "bg-emerald-500/20 text-emerald-300 border-emerald-500/40",
+  "Upgraded / Improving": "bg-emerald-500/20 text-emerald-300 border-emerald-500/40",
+  "Early Monitoring": "bg-sky-500/20 text-sky-300 border-sky-500/40",
+  Degrading: "bg-orange-500/20 text-orange-300 border-orange-500/40",
+  "Needs Repair": "bg-amber-500/20 text-amber-300 border-amber-500/40",
+  "Severely Damaged": "bg-red-500/20 text-red-300 border-red-500/40",
 };
+
+function parseTimelineProperty(raw) {
+  if (Array.isArray(raw)) return raw;
+  if (typeof raw === "string" && raw.trim()) {
+    try {
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  }
+  return [];
+}
 
 function getFeatureCoords(feature) {
   const geom = feature?.geometry;
@@ -791,43 +807,39 @@ export default function RoadMap({
           )}
         </div>
 
-        {/* Compact Color Legend */}
-        <div className="flex items-center gap-3 rounded-lg border border-slate-700/80 bg-slate-900/85 px-3 py-1.5 text-[11px] text-slate-300 shadow-lg backdrop-blur-md">
-          <span className="flex items-center gap-1.5">
-            <span className="h-2.5 w-2.5 rounded-full bg-emerald-500" />
-            Good
-          </span>
-          <span className="flex items-center gap-1.5">
-            <span className="h-2.5 w-2.5 rounded-full bg-yellow-500" />
-            Mild
-          </span>
-          <span className="flex items-center gap-1.5">
-            <span className="h-2.5 w-2.5 rounded-full bg-orange-500" />
-            Moderate
-          </span>
-          <span className="flex items-center gap-1.5">
-            <span className="h-2.5 w-2.5 rounded-full bg-red-500" />
-            Severe
-          </span>
+        {/* Smooth Continuous Gradient Legend */}
+        <div className="w-60 rounded-xl border border-slate-700/80 bg-slate-900/92 px-3 py-2 text-[10px] text-slate-300 shadow-lg backdrop-blur-md">
+          <div
+            className="h-2.5 w-full rounded-full"
+            style={{
+              background:
+                "linear-gradient(90deg, #dc2626 0%, #f97316 40%, #eab308 65%, #22c55e 85%, #22c55e 100%)",
+            }}
+          />
+          <div className="mt-1 flex items-center justify-between font-semibold text-slate-300">
+            <span>0 Poor</span>
+            <span>50 Fair</span>
+            <span>100 Smooth</span>
+          </div>
         </div>
       </div>
 
       {/* Hover Tooltip */}
       {hoverInfo && (
         <div
-          className="pointer-events-none absolute z-20 min-w-[180px] rounded-xl border border-slate-700 bg-slate-950/95 p-3 text-xs text-slate-100 shadow-2xl backdrop-blur-md"
+          className="pointer-events-none absolute z-20 w-[250px] rounded-xl border border-slate-700 bg-slate-950/96 p-3 text-xs text-slate-100 shadow-2xl backdrop-blur-md"
           style={{
             left: Math.min(
               hoverInfo.x + 14,
-              (containerRef.current?.clientWidth || 800) - 210
+              (containerRef.current?.clientWidth || 800) - 270
             ),
-            top: Math.max(hoverInfo.y - 12, 12),
+            top: Math.max(hoverInfo.y - 16, 12),
           }}
         >
           {hoverInfo.type === "segment" ? (
             <>
               <div className="mb-1.5 flex items-center justify-between gap-2">
-                <span className="text-sm font-bold text-white">
+                <span className="text-base font-extrabold text-white tabular-nums">
                   {Number(hoverInfo.props.health_score ?? 0).toFixed(1)}
                   <span className="text-[11px] font-normal text-slate-400">
                     {" "}
@@ -835,28 +847,33 @@ export default function RoadMap({
                   </span>
                 </span>
                 <span
-                  className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold ${
-                    CONDITION_BADGE_CLASSES[hoverInfo.props.condition] ||
+                  className={`truncate rounded-full border px-2 py-0.5 text-[10px] font-semibold ${
+                    STATUS_TAG_CLASSES[hoverInfo.props.status_tag] ||
                     "border-slate-600 bg-slate-800 text-slate-200"
                   }`}
                 >
-                  {hoverInfo.props.condition || "Unknown"}
+                  {hoverInfo.props.status_tag || "Monitoring"}
                 </span>
               </div>
-              <div className="flex justify-between text-[11px] text-slate-400">
-                <span>Passes</span>
-                <span className="font-semibold text-slate-200">
-                  {hoverInfo.props.pass_count ?? 0}
-                </span>
+
+              <div className="rounded-lg border border-slate-800 bg-slate-900/70 px-1.5 py-1">
+                <MiniHealthSparkline
+                  timeline={parseTimelineProperty(hoverInfo.props.score_timeline)}
+                  statusTag={hoverInfo.props.status_tag}
+                  score={hoverInfo.props.health_score}
+                  width={210}
+                  height={64}
+                />
               </div>
-              <div className="flex justify-between text-[11px] text-slate-400">
-                <span>Defects</span>
-                <span className="font-semibold text-slate-200">
-                  {hoverInfo.props.defect_count ?? 0}
-                </span>
-              </div>
-              <div className="mt-1.5 text-[10px] text-sky-400">
-                Click segment to inspect history
+
+              {hoverInfo.props.plain_english ? (
+                <p className="mt-2 text-[11px] leading-snug text-slate-300">
+                  {hoverInfo.props.plain_english}
+                </p>
+              ) : null}
+
+              <div className="mt-1.5 text-[10px] font-medium text-sky-400">
+                Click road for full details
               </div>
             </>
           ) : (

@@ -3,7 +3,6 @@ import {
   AlertTriangle,
   BarChart3,
   CheckCircle2,
-  Cpu,
   Download,
   MapPin,
   Minus,
@@ -125,19 +124,6 @@ function exportMaintenanceCsv(rows) {
   URL.revokeObjectURL(url);
 }
 
-function formatTrainedDate(iso) {
-  if (!iso) return "--";
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return String(iso);
-  return d.toLocaleString(undefined, {
-    month: "short",
-    day: "numeric",
-    year: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
-}
-
 export default function PriorityPage({
   overview = null,
   currentUser = null,
@@ -241,7 +227,6 @@ export default function PriorityPage({
     }
   };
 
-  const modelInfo = overview?.model_info || {};
   const isAuthority = currentUser?.role === "authority";
 
   return (
@@ -265,138 +250,55 @@ export default function PriorityPage({
           </div>
         )}
 
-        {/* Top Analytics Row */}
-        <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-          {/* Road Condition Distribution */}
-          <div className="rounded-2xl border border-slate-800 bg-slate-900/60 p-4">
-            <div className="mb-3 flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <BarChart3 className="h-4 w-4 text-sky-400" />
-                <h2 className="text-xs font-bold uppercase tracking-wider text-slate-200">
-                  Road Condition Distribution
-                </h2>
-              </div>
-              <span className="text-[11px] text-slate-400 tabular-nums">
-                {overview?.total_segments ?? 0} total segments
-              </span>
+        {/* Road Condition Distribution (Full Width) */}
+        <div className="rounded-2xl border border-slate-800 bg-slate-900/60 p-4">
+          <div className="mb-3 flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <BarChart3 className="h-4 w-4 text-sky-400" />
+              <h2 className="text-xs font-bold uppercase tracking-wider text-slate-200">
+                Road Condition Distribution
+              </h2>
             </div>
-
-            <div className="h-52 w-full">
-              <ResponsiveContainer width="100%" height="100%">
-                <BarChart
-                  data={conditionChartData}
-                  margin={{ top: 8, right: 12, left: -20, bottom: 0 }}
-                >
-                  <CartesianGrid stroke="#1e293b" strokeDasharray="3 3" />
-                  <XAxis
-                    dataKey="name"
-                    tick={{ fill: "#cbd5e1", fontSize: 11 }}
-                    axisLine={{ stroke: "#334155" }}
-                    tickLine={false}
-                  />
-                  <YAxis
-                    allowDecimals={false}
-                    tick={{ fill: "#94a3b8", fontSize: 10 }}
-                    axisLine={{ stroke: "#334155" }}
-                    tickLine={false}
-                  />
-                  <Tooltip
-                    cursor={{ fill: "rgba(148, 163, 184, 0.08)" }}
-                    contentStyle={{
-                      backgroundColor: "#020617",
-                      border: "1px solid #334155",
-                      borderRadius: "10px",
-                      fontSize: "12px",
-                    }}
-                  />
-                  <Bar dataKey="count" name="Segments" radius={[6, 6, 0, 0]}>
-                    {conditionChartData.map((entry) => (
-                      <Cell key={entry.name} fill={entry.color} />
-                    ))}
-                  </Bar>
-                </BarChart>
-              </ResponsiveContainer>
-            </div>
+            <span className="text-[11px] text-slate-400 tabular-nums">
+              {overview?.total_segments ?? 0} total segments
+            </span>
           </div>
 
-          {/* ML Pipeline & Model Status */}
-          <div className="rounded-2xl border border-slate-800 bg-slate-900/60 p-4">
-            <div className="mb-3 flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <Cpu className="h-4 w-4 text-emerald-400" />
-                <h2 className="text-xs font-bold uppercase tracking-wider text-slate-200">
-                  ML Pipeline &amp; Model Status
-                </h2>
-              </div>
-              <span
-                className={`rounded-full border px-2 py-0.5 text-[10px] font-bold ${
-                  modelInfo.rf_loaded && modelInfo.kmeans_loaded
-                    ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-300"
-                    : "border-amber-500/40 bg-amber-500/15 text-amber-300"
-                }`}
+          <div className="h-48 w-full">
+            <ResponsiveContainer width="100%" height="100%">
+              <BarChart
+                data={conditionChartData}
+                margin={{ top: 8, right: 12, left: -20, bottom: 0 }}
               >
-                {modelInfo.scoring_source || "ml_rf_kmeans_v1"}
-              </span>
-            </div>
-
-            <div className="grid grid-cols-2 gap-2.5 text-xs sm:grid-cols-3">
-              <ModelStat
-                label="RF Accuracy"
-                value={
-                  modelInfo.accuracy !== undefined && modelInfo.accuracy !== null
-                    ? `${(Number(modelInfo.accuracy) * 100).toFixed(1)}%`
-                    : "--"
-                }
-                accent="text-emerald-400"
-              />
-              <ModelStat
-                label="RF Macro-F1"
-                value={
-                  modelInfo.macro_f1 !== undefined && modelInfo.macro_f1 !== null
-                    ? Number(modelInfo.macro_f1).toFixed(4)
-                    : "--"
-                }
-                accent="text-sky-400"
-              />
-              <ModelStat
-                label="Train Windows"
-                value={modelInfo.sample_windows ?? "--"}
-              />
-              <ModelStat
-                label="K-Means Defects"
-                value={modelInfo.kmeans_loaded ? "Active (k=3)" : "Offline"}
-                accent={
-                  modelInfo.kmeans_loaded ? "text-emerald-300" : "text-red-400"
-                }
-              />
-              <ModelStat
-                label="30d Forecast"
-                value="Linear Reg."
-                accent="text-sky-300"
-              />
-              <ModelStat
-                label="Dataset Source"
-                value={modelInfo.dataset_source || "--"}
-              />
-            </div>
-
-            <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-800 bg-slate-950/70 px-3 py-2 text-[11px] text-slate-400">
-              <span>
-                Trips:{" "}
-                <strong className="text-slate-200">
-                  {Array.isArray(modelInfo.trips_used) &&
-                  modelInfo.trips_used.length > 0
-                    ? modelInfo.trips_used.join(", ")
-                    : "--"}
-                </strong>
-              </span>
-              <span>
-                Trained:{" "}
-                <strong className="text-slate-200">
-                  {formatTrainedDate(modelInfo.trained_at)}
-                </strong>
-              </span>
-            </div>
+                <CartesianGrid stroke="#1e293b" strokeDasharray="3 3" />
+                <XAxis
+                  dataKey="name"
+                  tick={{ fill: "#cbd5e1", fontSize: 11 }}
+                  axisLine={{ stroke: "#334155" }}
+                  tickLine={false}
+                />
+                <YAxis
+                  allowDecimals={false}
+                  tick={{ fill: "#94a3b8", fontSize: 10 }}
+                  axisLine={{ stroke: "#334155" }}
+                  tickLine={false}
+                />
+                <Tooltip
+                  cursor={{ fill: "rgba(148, 163, 184, 0.08)" }}
+                  contentStyle={{
+                    backgroundColor: "#020617",
+                    border: "1px solid #334155",
+                    borderRadius: "10px",
+                    fontSize: "12px",
+                  }}
+                />
+                <Bar dataKey="count" name="Segments" radius={[6, 6, 0, 0]}>
+                  {conditionChartData.map((entry) => (
+                    <Cell key={entry.name} fill={entry.color} />
+                  ))}
+                </Bar>
+              </BarChart>
+            </ResponsiveContainer>
           </div>
         </div>
 
@@ -653,17 +555,6 @@ export default function PriorityPage({
             </div>
           )}
         </div>
-      </div>
-    </div>
-  );
-}
-
-function ModelStat({ label, value, accent = "text-white" }) {
-  return (
-    <div className="rounded-xl border border-slate-800 bg-slate-950/70 p-2.5">
-      <div className="text-[10px] font-medium text-slate-400">{label}</div>
-      <div className={`mt-0.5 text-sm font-extrabold tabular-nums ${accent}`}>
-        {value}
       </div>
     </div>
   );
